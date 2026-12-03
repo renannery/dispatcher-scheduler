@@ -7,13 +7,17 @@ import type { GeneratedDriverSchedule } from './types'
 import { xlsxName } from './utils'
 
 // ─── Layout constants (mirroring the reference workbook exactly) ────────────
-// The backend importer parses this file by content markers AND row positions,
-// so the exact spacing matters. Reference uses 71 rows between block 1 and 2
-// (one extra blank row), then 70 rows between subsequent blocks.
-const DATA_ROWS = 63                    // rows reserved per day-block for driver rows
+// The day-block is sized to the ACTUAL roster (see computeLayout). It stays
+// byte-for-byte identical to the reference for the common case (≤54 drivers,
+// ≤4 shoppers → 63 data rows), and grows only when the roster is larger — so a
+// roster of 67 drivers + 7 shoppers no longer silently drops everyone past the
+// 54th name (the "Roger down" bug). Rows reconcile by driverId in column S, not
+// by position, so a taller block imports the same way.
 const FIRST_HEADER_ROW = 5              // first day-block's header is at row 5 (1-indexed)
-const FIRST_TRANSITION_GAP = 71         // header-to-header gap for the first transition
-const SUBSEQUENT_TRANSITION_GAP = 70    // header-to-header gap for blocks 2+
+// The reference reserves 54 regular-driver rows and 4 shopper rows; keep those
+// as MINIMUMS so a smaller roster reproduces the reference layout exactly.
+const MIN_REGULAR_ROWS = 54
+const MIN_SHOPPER_ROWS = 4
 
 const SLOT_LABELS = DRIVER_SLOTS.map((s) => s.label.replace('–', '-'))
 const SLOT_COUNT = 15                   // C..Q (15 hourly slots, 8 AM–11 PM)
@@ -41,13 +45,36 @@ interface DayBlockData {
   drivers: DayBlockDriver[]
 }
 
-// Reference workbook places shopper-drivers at rows 64-67 (with header at row
-// 5) — that's 4 empty gap rows (60-63), 4 shopper rows (64-67), and 1 trailing
-// blank row (68) before the footer at row 69. The backend may key off these
-// positions when reconciling roster membership.
-const SHOPPER_ROW_COUNT = 4
+// Shopper-drivers sit at the bottom of the block: a 4-row gap below the regular
+// region, then the shopper rows, then 1 trailing blank row before the footer.
 const SHOPPER_GAP_ROWS = 4
 const SHOPPER_TRAILING_BLANK_ROWS = 1
+
+/** Day-block geometry sized to the actual roster. Every block in the workbook
+ *  uses the same roster (all drivers appear in every day), so one layout serves
+ *  the whole sheet. */
+interface BlockLayout {
+  dataRows: number          // total rows reserved per day-block for driver rows
+  regularRows: number       // top region (≥ regular count, ≥ MIN_REGULAR_ROWS)
+  shopperStartIdx: number   // 0-based row index (within the block) of the first shopper
+  shopperRows: number       // shopper region (≥ shopper count, ≥ MIN_SHOPPER_ROWS)
+  firstGap: number          // header-to-header gap for the first transition
+  subsequentGap: number     // header-to-header gap for blocks 2+
+}
+
+function computeLayout(schedule: GeneratedDriverSchedule): BlockLayout {
+  const regularCount = schedule.driverSchedules.filter((d) => !d.driver.isShopper).length
+  const shopperCount = schedule.driverSchedules.filter((d) => d.driver.isShopper).length
+  const regularRows = Math.max(MIN_REGULAR_ROWS, regularCount)
+  const shopperRows = Math.max(MIN_SHOPPER_ROWS, shopperCount)
+  const shopperStartIdx = regularRows + SHOPPER_GAP_ROWS
+  const dataRows = shopperStartIdx + shopperRows + SHOPPER_TRAILING_BLANK_ROWS
+  // Header-to-header spacing = data rows + (footer + totals + 4 title-strip rows
+  // + an optional leading blank). Reference: 63 → 70 / 71.
+  const subsequentGap = dataRows + 7
+  const firstGap = dataRows + 8
+  return { dataRows, regularRows, shopperStartIdx, shopperRows, firstGap, subsequentGap }
+}
 
 // ─── Cell helpers ──────────────────────────────────────────────────────────
 const EXCEL_EPOCH_MS = Date.UTC(1899, 11, 30)
@@ -95,9 +122,9 @@ function ensureRef(ws: XLSX.WorkSheet, maxRow: number, maxCol: number) {
 //   block 2 header = 76 + 70 = 146       (no blank row above title strip)
 //   block 3 header = 146 + 70 = 216
 //   ...
-function blockHeaderRow(blockIdx: number): number {
+function blockHeaderRow(blockIdx: number, layout: BlockLayout): number {
   if (blockIdx === 0) return FIRST_HEADER_ROW
-  return FIRST_HEADER_ROW + FIRST_TRANSITION_GAP + (blockIdx - 1) * SUBSEQUENT_TRANSITION_GAP
+  return FIRST_HEADER_ROW + layout.firstGap + (blockIdx - 1) * layout.subsequentGap
 }
 
 // ─── Per-block writer ──────────────────────────────────────────────────────
@@ -127,8 +154,9 @@ function writeBlock(
   sheetName: string,
   blockIdx: number,
   block: DayBlockData,
+  layout: BlockLayout,
 ) {
-  const headerRow = blockHeaderRow(blockIdx)
+  const headerRow = blockHeaderRow(blockIdx, layout)
   const dayName = DAY_NAMES_UPPER[block.dayOfWeek]
   const blockDate = parseISO(block.date)
 
@@ -149,10 +177,12 @@ function writeBlock(
   const regulars = block.drivers.filter((d) => !d.isShopper)
   const shoppers = block.drivers.filter((d) => d.isShopper)
 
-  const shopperStartIdx = DATA_ROWS - SHOPPER_ROW_COUNT - SHOPPER_TRAILING_BLANK_ROWS  // 58 → row 64
-  const regularLimit = shopperStartIdx - SHOPPER_GAP_ROWS                              // 54 → row 59 last
-  const limitedRegulars = regulars.slice(0, regularLimit)
-  const limitedShoppers = shoppers.slice(0, SHOPPER_ROW_COUNT)
+  // The region is sized to hold every regular (≥ MIN_REGULAR_ROWS) and every
+  // shopper (≥ MIN_SHOPPER_ROWS), so no one is sliced off — this is the fix for
+  // the roster that overflowed the old fixed 54-regular / 4-shopper block.
+  const shopperStartIdx = layout.shopperStartIdx
+  const limitedRegulars = regulars.slice(0, layout.regularRows)
+  const limitedShoppers = shoppers.slice(0, layout.shopperRows)
 
   const cellsForRow = (i: number): DayBlockDriver | null => {
     if (i < limitedRegulars.length) return limitedRegulars[i]
@@ -162,7 +192,7 @@ function writeBlock(
     return null
   }
 
-  for (let i = 0; i < DATA_ROWS; i++) {
+  for (let i = 0; i < layout.dataRows; i++) {
     const r = headerRow + 1 + i
     // A: must be a plain numeric VALUE — the backend decoder routes rows by
     // `typeof sheet['A<row>'].v === 'number'`, so a formula like `=row(A1)`
@@ -184,7 +214,7 @@ function writeBlock(
   }
 
   // ── Footer row: B=DAY, C..Q=slot labels (no TOTAL header) ────────────────
-  const footerRow = headerRow + 1 + DATA_ROWS
+  const footerRow = headerRow + 1 + layout.dataRows
   setCell(ws, addr(2, footerRow), dayName)
   for (let s = 0; s < SLOT_COUNT; s++) {
     setCell(ws, addr(3 + s, footerRow), SLOT_LABELS[s])
@@ -193,7 +223,7 @@ function writeBlock(
   // ── Totals row: per-slot COUNTIFs (with sheet prefix), SUM in R ──────────
   const totalsRow = footerRow + 1
   const dataStart = headerRow + 1
-  const dataEnd = headerRow + DATA_ROWS
+  const dataEnd = headerRow + layout.dataRows
   for (let s = 0; s < SLOT_COUNT; s++) {
     const col = colLetter(3 + s)
     setFormula(ws, addr(3 + s, totalsRow), `COUNTIF(${sheetName}!${col}${dataStart}:${col}${dataEnd},"*")`)
@@ -300,10 +330,11 @@ function buildWb(schedule: GeneratedDriverSchedule): XLSX.WorkBook {
   const wb = XLSX.utils.book_new()
   const sheetName = DAY_NAMES_TITLE[blocks[0]?.dayOfWeek ?? 4]  // default Thursday
 
+  const layout = computeLayout(schedule)
   const ws: XLSX.WorkSheet = {}
-  blocks.forEach((b, i) => writeBlock(ws, sheetName, i, b))
-  const lastHeaderRow = blockHeaderRow(blocks.length - 1)
-  const maxRow = lastHeaderRow + DATA_ROWS + 2  // header + data + footer + totals
+  blocks.forEach((b, i) => writeBlock(ws, sheetName, i, b, layout))
+  const lastHeaderRow = blockHeaderRow(blocks.length - 1, layout)
+  const maxRow = lastHeaderRow + layout.dataRows + 2  // header + data + footer + totals
   ensureRef(ws, maxRow, TOTAL_COLS)
   ws['!cols'] = [
     { wch: 5 },   // A
