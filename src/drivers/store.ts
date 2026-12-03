@@ -5,7 +5,7 @@ import type { AbsenceReason } from '@/utils/absence'
 import { datesInRange } from '@/utils/absence'
 import type { DriverSnapshotData } from '@/utils/snapshot'
 
-import { DEFAULT_FULL_TIME_CAP, DEFAULT_PART_TIME_CAP, DRIVER_DAY_TEMPLATES, DRIVER_SLOTS } from './coverageTemplate'
+import { DEFAULT_FULL_TIME_CAP, DEFAULT_PART_TIME_CAP, DRIVER_DAY_TEMPLATES, DRIVER_SLOTS, effectiveShopperCoverage } from './coverageTemplate'
 import type { Driver, DriverStep, DriverTimeOff, EmploymentType, GeneratedDriverSchedule } from './types'
 
 const DRIVER_COLORS = [
@@ -101,6 +101,12 @@ interface DriverSchedulerStore {
    * a code change.
    */
   coverageOverrides: Record<number, number[]>
+  /**
+   * Per day-of-week override of the SHOPPER (grocery-store) demand. Entirely
+   * separate from `coverageOverrides` (drivers) — editing one never touches the
+   * other, matching the two independent generation passes.
+   */
+  shopperCoverageOverrides: Record<number, number[]>
   /** Minimum hours per shift. Defaults to 4. Patterns shorter than this are filtered out. */
   minHoursPerDay: number
   /** Maximum hours per shift. Defaults to 9. Patterns longer than this are filtered out. */
@@ -148,6 +154,8 @@ interface DriverSchedulerStore {
   setCoverageScale: (scale: number) => void
   setCoverageOverride: (dayOfWeek: number, slotIndex: number, value: number) => void
   resetCoverageOverrides: () => void
+  setShopperCoverageOverride: (dayOfWeek: number, slotIndex: number, value: number) => void
+  resetShopperCoverageOverrides: () => void
   setMinHoursPerDay: (hours: number) => void
   setMaxHoursPerDay: (hours: number) => void
   /** Bump the persisted rotation cursor by N weeks (called after Generate). */
@@ -221,6 +229,7 @@ export const useDriverStore = create<DriverSchedulerStore>()(persist((set, get) 
   partTimeCap: DEFAULT_PART_TIME_CAP,
   coverageScale: 1,
   coverageOverrides: {},
+  shopperCoverageOverrides: {},
   minHoursPerDay: 4,
   maxHoursPerDay: 9,
   timeOff: {},
@@ -387,6 +396,17 @@ export const useDriverStore = create<DriverSchedulerStore>()(persist((set, get) 
     }),
 
   resetCoverageOverrides: () => set({ coverageOverrides: {} }),
+
+  setShopperCoverageOverride: (dayOfWeek, slotIndex, value) =>
+    set((s) => {
+      const current = s.shopperCoverageOverrides[dayOfWeek]
+        ?? [...effectiveShopperCoverage(dayOfWeek, s.shopperCoverageOverrides)]
+      const next = [...current]
+      next[slotIndex] = Math.max(0, Math.round(value))
+      return { shopperCoverageOverrides: { ...s.shopperCoverageOverrides, [dayOfWeek]: next } }
+    }),
+
+  resetShopperCoverageOverrides: () => set({ shopperCoverageOverrides: {} }),
 
   setMinHoursPerDay: (hours) => set({ minHoursPerDay: Math.max(1, Math.min(12, Math.round(hours))) }),
   setMaxHoursPerDay: (hours) => set({ maxHoursPerDay: Math.max(1, Math.min(12, Math.round(hours))) }),
@@ -566,6 +586,7 @@ export const useDriverStore = create<DriverSchedulerStore>()(persist((set, get) 
       partTimeCap: data.partTimeCap ?? DEFAULT_PART_TIME_CAP,
       coverageScale: data.coverageScale ?? 1,
       coverageOverrides: data.coverageOverrides ?? {},
+      shopperCoverageOverrides: data.shopperCoverageOverrides ?? {},
       minHoursPerDay: data.minHoursPerDay ?? 4,
       maxHoursPerDay: data.maxHoursPerDay ?? 9,
       timeOff: data.timeOff ?? {},
@@ -592,6 +613,7 @@ export const useDriverStore = create<DriverSchedulerStore>()(persist((set, get) 
         partTimeCap: data.partTimeCap ?? s.partTimeCap,
         coverageScale: data.coverageScale ?? s.coverageScale,
         coverageOverrides: data.coverageOverrides ?? s.coverageOverrides,
+        shopperCoverageOverrides: data.shopperCoverageOverrides ?? s.shopperCoverageOverrides,
         minHoursPerDay: data.minHoursPerDay ?? s.minHoursPerDay,
         maxHoursPerDay: data.maxHoursPerDay ?? s.maxHoursPerDay,
         weekendRotationOffset: data.weekendRotationOffset ?? s.weekendRotationOffset,
@@ -612,6 +634,7 @@ export const useDriverStore = create<DriverSchedulerStore>()(persist((set, get) 
       partTimeCap: DEFAULT_PART_TIME_CAP,
       coverageScale: 1,
       coverageOverrides: {},
+      shopperCoverageOverrides: {},
       minHoursPerDay: 4,
       maxHoursPerDay: 9,
       timeOff: {},
@@ -679,6 +702,7 @@ export const useDriverStore = create<DriverSchedulerStore>()(persist((set, get) 
     partTimeCap: state.partTimeCap,
     coverageScale: state.coverageScale,
     coverageOverrides: state.coverageOverrides,
+    shopperCoverageOverrides: state.shopperCoverageOverrides,
     minHoursPerDay: state.minHoursPerDay,
     maxHoursPerDay: state.maxHoursPerDay,
     timeOff: state.timeOff,

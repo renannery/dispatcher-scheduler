@@ -25,6 +25,7 @@ export function DriverPeriodPicker() {
     partTimeCap,
     coverageScale,
     coverageOverrides,
+    shopperCoverageOverrides,
     minHoursPerDay,  // still passed to scheduler, no UI knob
     maxHoursPerDay,
     timeOff,
@@ -36,6 +37,8 @@ export function DriverPeriodPicker() {
     setCoverageScale,
     setCoverageOverride,
     resetCoverageOverrides,
+    setShopperCoverageOverride,
+    resetShopperCoverageOverrides,
     setMaxHoursPerDay,
     setSchedule,
     setStep,
@@ -94,6 +97,7 @@ export function DriverPeriodPicker() {
       partTimeCap,
       coverageScale,
       coverageOverrides,
+      shopperCoverageOverrides,
       minHoursPerDay,
       maxHoursPerDay,
       // Seed from the persisted cursor — picks up where the previous
@@ -267,6 +271,9 @@ export function DriverPeriodPicker() {
           coverageOverrides={coverageOverrides}
           onSetOverride={setCoverageOverride}
           onReset={resetCoverageOverrides}
+          shopperCoverageOverrides={shopperCoverageOverrides}
+          onSetShopperOverride={setShopperCoverageOverride}
+          onResetShopper={resetShopperCoverageOverrides}
         />
       </div>
 

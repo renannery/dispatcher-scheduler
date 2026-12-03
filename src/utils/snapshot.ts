@@ -22,6 +22,8 @@ export interface DriverSnapshotData {
   coverageScale?: number
   /** Per day-of-week override of the 15-slot required-coverage array. */
   coverageOverrides?: Record<number, number[]>
+  /** Per day-of-week override of the SHOPPER (grocery) demand. Optional for back-compat. */
+  shopperCoverageOverrides?: Record<number, number[]>
   /** Per-shift minimum hours. Optional for back-compat. */
   minHoursPerDay?: number
   /** Per-shift maximum hours. Optional for back-compat. */
