@@ -14,6 +14,7 @@ import {
   USER_CAP_BUFFER_PCT,
   WEEKEND_SPLIT_PATTERN,
   effectiveCoverage,
+  effectiveShopperCoverage,
   floorCoverageFor,
   isFloorPrioritySlot,
   isFloorSlot,
@@ -233,6 +234,17 @@ interface ScheduleParams {
    */
   minHoursPerDay?: number
   maxHoursPerDay?: number
+  /**
+   * Per day-of-week override of the SHOPPER (grocery-store) demand. Editable,
+   * independent of the driver `coverageOverrides` — this is what keeps the two
+   * schedules separate. Defaults to the SHOPPER_COVERAGE baseline.
+   */
+  shopperCoverageOverrides?: Record<number, number[]>
+  /**
+   * INTERNAL (set by the two-pass orchestrator): the per-DOW demand a shopper
+   * pool is scored against. A driver-only pass leaves it undefined.
+   */
+  shopperDemand?: Record<number, number[]>
 }
 
 /**
@@ -273,7 +285,12 @@ function blockedBitmap(
   return out
 }
 
-export function generateDriverSchedule({
+/**
+ * Core single-pool generator. Schedules ONE homogeneous roster (all drivers OR
+ * all shoppers) against its own demand. The public `generateDriverSchedule`
+ * runs this twice — once per pool — so the two schedules never interfere.
+ */
+function generateSinglePass({
   drivers: allDrivers,
   startDate,
   endDate,
@@ -285,6 +302,7 @@ export function generateDriverSchedule({
   coverageOverrides = {},
   minHoursPerDay = 4,
   maxHoursPerDay = MAX_HOURS_PER_DAY,
+  shopperDemand,
 }: ScheduleParams): GeneratedDriverSchedule {
   // Drivers with `pendingAvailability` are deferred: they stay in the
   // roster but the generator pretends they don't exist for THIS run.
@@ -533,7 +551,7 @@ export function generateDriverSchedule({
 
     const actualCov = new Array(DRIVER_SLOTS.length).fill(0)
     const shopperCov = new Array(DRIVER_SLOTS.length).fill(0)
-    const shopperRequired = SHOPPER_COVERAGE[dow] ?? new Array(DRIVER_SLOTS.length).fill(0)
+    const shopperRequired = shopperDemand?.[dow] ?? SHOPPER_COVERAGE[dow] ?? new Array(DRIVER_SLOTS.length).fill(0)
     const assigned = new Set<string>()
 
     // Iteratively pick the most-loaded slot still under-covered, then assign
@@ -2673,6 +2691,57 @@ export function generateDriverSchedule({
   return {
     startDate, endDate, fullTimeCap, partTimeCap, seed,
     dates, driverSchedules, coverageActual, headcountLimitedSlots,
+  }
+}
+
+/**
+ * Generate a driver + shopper schedule as TWO fully independent passes.
+ *
+ * Drivers and shoppers are separate operations — the grocery store (shoppers)
+ * and the delivery fleet (drivers) have their own demand curves, and one's
+ * schedule must never shift the other's. A single mixed pass entangled them:
+ * day-ordering, the off-day pool and the candidate queue were all driven by the
+ * driver demand, so editing driver targets (or even adding/removing shoppers)
+ * reshuffled the other pool.
+ *
+ * So we run the core once per pool over DISJOINT rosters:
+ *   • Driver pass — only non-shoppers, scored + ordered by DRIVER demand.
+ *   • Shopper pass — only shoppers, scored + ordered by SHOPPER demand (passed
+ *     as both the scoring demand and the ordering/off-pool demand, with no
+ *     coverage scale), so nothing about the driver side can reach it.
+ * Then the two outputs are merged for display/export.
+ */
+export function generateDriverSchedule(params: ScheduleParams): GeneratedDriverSchedule {
+  const nonShoppers = params.drivers.filter((d) => !d.isShopper)
+  const shoppers = params.drivers.filter((d) => d.isShopper)
+
+  // Driver pass — driver demand only; shoppers absent so they can't perturb it.
+  const driverPass = generateSinglePass({ ...params, drivers: nonShoppers })
+  if (shoppers.length === 0) return driverPass
+
+  // Shopper demand per DOW (editable target over the SHOPPER_COVERAGE baseline).
+  const shopperDemand: Record<number, number[]> = {}
+  for (let dow = 0; dow < 7; dow++) {
+    shopperDemand[dow] = effectiveShopperCoverage(dow, params.shopperCoverageOverrides ?? {})
+  }
+
+  // Shopper pass — shopper demand drives BOTH scoring (shopperDemand) and the
+  // day-ordering / off-pool (coverageOverrides = shopperDemand, scale 1). Fully
+  // independent of the driver pass.
+  const shopperPass = generateSinglePass({
+    ...params,
+    drivers: shoppers,
+    coverageOverrides: shopperDemand,
+    coverageScale: 1,
+    shopperDemand,
+  })
+
+  // Merge: driver rows + shopper rows; keep the DRIVER coverage/headcount
+  // (the driver-side banners). Shopper coverage is recomputed live by the grid
+  // from the shopper rows, so it needs no stored field.
+  return {
+    ...driverPass,
+    driverSchedules: [...driverPass.driverSchedules, ...shopperPass.driverSchedules],
   }
 }
 
