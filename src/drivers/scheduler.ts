@@ -257,7 +257,13 @@ function blockedBitmap(
   dayOfWeek: number,
 ): boolean[] | null {
   const dateBm = timeOff[driver.id]?.[date]
-  const recurBm = driver.recurringBlocks?.[dayOfWeek]
+  // Shoppers are staffed for the STORE (shopper coverage) — a pool separate
+  // from driving. Their recurring blocks express DRIVER availability, which
+  // must NOT gate store staffing: a shopper who doesn't drive (blocked as a
+  // driver) still works the grocery store. Date-specific time-off still applies
+  // (a shopper can take a given day off). Without this, a shopper blocked from
+  // driving silently vanished from the store schedule too (0 hours).
+  const recurBm = driver.isShopper ? undefined : driver.recurringBlocks?.[dayOfWeek]
   const hasDate = !!dateBm && dateBm.length > 0
   const hasRecur = !!recurBm && recurBm.some(Boolean)
   if (!hasDate && !hasRecur) return null
