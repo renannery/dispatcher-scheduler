@@ -5,7 +5,7 @@ import { HoverHint } from '@/components/HoverHint'
 import { useIsAdmin } from '@/store/adminStore'
 import { reasonColors, reasonLabel, reasonShort } from '@/utils/absence'
 
-import { DRIVER_SLOTS, LEGAL_DAILY_MAX_HOURS, LEGAL_PT_WEEKLY_MAX_HOURS, LEGAL_WEEKLY_MAX_HOURS, SHOPPER_COVERAGE, effectiveCoverage } from '../coverageTemplate'
+import { DRIVER_SLOTS, LEGAL_DAILY_MAX_HOURS, LEGAL_PT_WEEKLY_MAX_HOURS, LEGAL_WEEKLY_MAX_HOURS, effectiveCoverage, effectiveShopperCoverage } from '../coverageTemplate'
 import { patternTotalBreakHours } from '@/data/coverageTemplate'
 import { MAX_BLOCKS_PER_DAY, MAX_BREAK_HOURS, MIN_BLOCK_HOURS, coverageStatus, driverGridVisibleSlots, violatesShape, workBlocks } from '../scheduler'
 import { useDriverStore } from '../store'
@@ -83,6 +83,7 @@ export function DriverDayGrid({ schedule, date, dayLabel, dayOfWeek, driverIdFil
   // cells against the unscaled baseline.
   const coverageScale = useDriverStore((s) => s.coverageScale)
   const coverageOverrides = useDriverStore((s) => s.coverageOverrides)
+  const shopperCoverageOverrides = useDriverStore((s) => s.shopperCoverageOverrides)
   // Ref to the inner <table> so the NowLine can measure column positions
   // via DOM rather than guessing from CSS. The table sits inside the
   // `position: relative` wrapper so the line's `left` is anchored
@@ -105,7 +106,8 @@ export function DriverDayGrid({ schedule, date, dayLabel, dayOfWeek, driverIdFil
     e.slots.forEach((on, i) => { if (on) shopperCov[i]++ })
   }
   // Shopper coverage TARGETS from 5-week historical (excluding Sun).
-  const shopperRequired = SHOPPER_COVERAGE[dayOfWeek] ?? DRIVER_SLOTS.map(() => 0)
+  // Editable SHOPPER demand (separate pool from drivers).
+  const shopperRequired = effectiveShopperCoverage(dayOfWeek, shopperCoverageOverrides)
   const hasShoppers = shopperCov.some((v) => v > 0) || shopperRequired.some((v) => v > 0)
 
   // Which hour columns to show. Computed as the UNION across EVERY day in the

@@ -511,3 +511,19 @@ export function effectiveCoverage(
   const base = coverageOverrides[dayOfWeek] ?? DRIVER_DAY_TEMPLATES[dayOfWeek].requiredCoverage
   return base.map((v) => Math.max(0, Math.round(v * coverageScale)))
 }
+
+/**
+ * Effective SHOPPER (grocery-store) demand per slot for a day-of-week.
+ *
+ * Shoppers are a pool entirely separate from drivers: their demand has its own
+ * baseline (SHOPPER_COVERAGE, from 5-week store history) and its own editable
+ * per-DOW overrides, so editing driver targets never touches shopper staffing
+ * and vice-versa. No `coverageScale` — the store demand is absolute.
+ */
+export function effectiveShopperCoverage(
+  dayOfWeek: number,
+  shopperOverrides: Record<number, number[]> = {},
+): number[] {
+  const base = shopperOverrides[dayOfWeek] ?? SHOPPER_COVERAGE[dayOfWeek] ?? new Array(DRIVER_SLOTS.length).fill(0)
+  return base.map((v) => Math.max(0, Math.round(v)))
+}

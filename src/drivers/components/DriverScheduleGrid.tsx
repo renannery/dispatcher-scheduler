@@ -994,6 +994,7 @@ export function DriverScheduleGrid() {
     partTimeCap,
     coverageScale,
     coverageOverrides,
+    shopperCoverageOverrides,
     minHoursPerDay,
     maxHoursPerDay,
     weekendRotationOffset,
@@ -1008,6 +1009,8 @@ export function DriverScheduleGrid() {
     setPendingAvailability,
     setCoverageOverride,
     resetCoverageOverrides,
+    setShopperCoverageOverride,
+    resetShopperCoverageOverrides,
     undoScheduleEdit,
     redoScheduleEdit,
     applyShuffledSchedule,
@@ -1155,7 +1158,7 @@ export function DriverScheduleGrid() {
   const handleRegenerate = () => {
     regenSeed.current++
     const fresh = generateDriverSchedule({
-      drivers, startDate, endDate, timeOff, fullTimeCap, partTimeCap, coverageScale, coverageOverrides,
+      drivers, startDate, endDate, timeOff, fullTimeCap, partTimeCap, coverageScale, coverageOverrides, shopperCoverageOverrides,
       minHoursPerDay, maxHoursPerDay,
       seed: weekendRotationOffset + regenSeed.current,
     })
@@ -1254,7 +1257,7 @@ export function DriverScheduleGrid() {
     const simSchedule = generateDriverSchedule({
       drivers: [...drivers, ...placeholders],
       startDate, endDate, timeOff,
-      fullTimeCap, partTimeCap, coverageScale, coverageOverrides,
+      fullTimeCap, partTimeCap, coverageScale, coverageOverrides, shopperCoverageOverrides,
       minHoursPerDay, maxHoursPerDay,
       seed: weekendRotationOffset,
     })
@@ -1297,7 +1300,7 @@ export function DriverScheduleGrid() {
     regenSeed.current++
     const fresh = generateDriverSchedule({
       drivers, startDate: s, endDate: e, timeOff,
-      fullTimeCap, partTimeCap, coverageScale, coverageOverrides,
+      fullTimeCap, partTimeCap, coverageScale, coverageOverrides, shopperCoverageOverrides,
       minHoursPerDay, maxHoursPerDay,
       seed: weekendRotationOffset + regenSeed.current,
     })
@@ -1319,7 +1322,7 @@ export function DriverScheduleGrid() {
     const fresh = generateDriverSchedule({
       drivers, startDate, endDate, timeOff,
       fullTimeCap: next.fullTimeCap, partTimeCap: nextPT,
-      coverageScale: next.coverageScale, coverageOverrides,
+      coverageScale: next.coverageScale, coverageOverrides, shopperCoverageOverrides,
       minHoursPerDay, maxHoursPerDay: next.maxHoursPerDay,
       seed: weekendRotationOffset + regenSeed.current,
     })
@@ -1334,7 +1337,7 @@ export function DriverScheduleGrid() {
       team: 'drivers',
       exportedAt: new Date().toISOString(),
       data: {
-        drivers, startDate, endDate, fullTimeCap, partTimeCap, coverageScale, coverageOverrides,
+        drivers, startDate, endDate, fullTimeCap, partTimeCap, coverageScale, coverageOverrides, shopperCoverageOverrides,
         minHoursPerDay, maxHoursPerDay, timeOff, absenceReasons, weekendRotationOffset, schedule,
       },
     })
@@ -1534,7 +1537,7 @@ export function DriverScheduleGrid() {
             <SavedScheduleBadge
               team="drivers"
               collectSnapshot={() => ({
-                drivers, startDate, endDate, fullTimeCap, partTimeCap, coverageScale, coverageOverrides,
+                drivers, startDate, endDate, fullTimeCap, partTimeCap, coverageScale, coverageOverrides, shopperCoverageOverrides,
                 minHoursPerDay, maxHoursPerDay, timeOff, absenceReasons, weekendRotationOffset, schedule,
               })}
             />
@@ -2150,6 +2153,9 @@ export function DriverScheduleGrid() {
                 coverageOverrides={coverageOverrides}
                 onSetOverride={setCoverageOverride}
                 onReset={resetCoverageOverrides}
+                shopperCoverageOverrides={shopperCoverageOverrides}
+                onSetShopperOverride={setShopperCoverageOverride}
+                onResetShopper={resetShopperCoverageOverrides}
                 alwaysOpen
               />
             </div>
